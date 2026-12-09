@@ -1,0 +1,12 @@
+{
+  "_nota": "Roles SIMULADOS del MVP: el usuario elige su rol al entrar (no hay autenticación). El servidor aplica estos permisos y los registra. Editable.",
+  "permisos_posibles": ["chat", "entregables", "nominal", "auditoria"],
+  "rol_sin_declarar": "invitado",
+  "roles": {
+    "rectorado":     {"nombre": "Rectorado / Directivo",                       "permisos": ["chat", "entregables", "nominal", "auditoria"]},
+    "decano":        {"nombre": "Decano / Coordinador",                        "permisos": ["chat", "entregables", "nominal"]},
+    "calidad":       {"nombre": "Calidad, Planificación y Acreditación",       "permisos": ["chat", "entregables", "nominal", "auditoria"]},
+    "administrativo": {"nombre": "Personal administrativo",                    "permisos": ["chat", "entregables"]},
+    "invitado":      {"nombre": "Invitado (rol no declarado)",                 "permisos": ["chat"]}
+  }
+}
