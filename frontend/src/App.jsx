@@ -26,13 +26,13 @@ function Ingreso({ onOk, previo }) {
       <section className="g-brand" aria-label="Universidad Indoamérica">
         <img src="/img/logo-full-white.png" alt="Universidad Indoamérica" className="g-logo" />
         <div className="g-copy"><span className="g-bar" aria-hidden="true" />
-          <h1>Panel de gestión y reportes</h1>
+          <h1>Panel Inteligente de Gestión Institucional</h1>
           <p>Consulte la información institucional con cifras verificadas, y genere informes, libros y presentaciones en un solo lugar.</p></div>
         <small>© {new Date().getFullYear()} Universidad Indoamérica</small>
       </section>
       <section className="g-card" aria-label="Ingreso al panel">
         <img src="/img/logo-shield.png" alt="" className="g-shield" />
-        <h2>Bienvenido al Panel de gestión</h2>
+        <h2>Bienvenido a PIGI</h2>
         <p className="g-lead">Ingrese para consultar y generar reportes con la información institucional validada.</p>
         <button type="button" className="g-sso" disabled><Lock size={16} />Ingresar con cuenta institucional</button>
         <div className="g-warn">El inicio de sesión institucional (Microsoft 365) se integrará en la fase 2. Por ahora, ingrese con su nombre y rol.</div>
@@ -157,7 +157,7 @@ export default function App() {
     <div className="shell">
       <header className="topbar">
         {vista === 'consultas' && <button className="iconbtn only-mobile" aria-label="Abrir historial" onClick={() => setHistOpen((v) => !v)}><Menu size={20} /></button>}
-        <img className="logo" src="/img/logo.png" alt="Universidad Indoamérica" /><span className="sep" /><span className="prod">Panel de gestión</span>
+        <img className="logo" src="/img/logo.png" alt="Universidad Indoamérica" /><span className="sep" /><span className="prod" title="Panel Inteligente de Gestión Institucional">PIGI · Panel Inteligente de Gestión Institucional</span>
         <nav className="nav" aria-label="Secciones">
           <a href="#" aria-current={vista === 'consultas' ? 'page' : undefined}><MessageSquare size={17} /><span>Consultas</span></a>
           <a href="#/resumen" aria-current={vista === 'resumen' ? 'page' : undefined}><LayoutDashboard size={17} /><span>Resumen</span></a>

@@ -1,4 +1,4 @@
-# Panel de gestión y reportes — Universidad Indoamérica
+# Panel Inteligente de Gestión Institucional (PIGI) — Universidad Indoamérica
 
 Chat agéntico que funciona como **panel de gestión informativo**: responde **solo** con información institucional cargada y validada, la muestra en texto y en componentes gráficos/interactivos, y genera **informes Word, libros Excel y presentaciones PowerPoint**. Cada cifra la calcula el programa (no el modelo de lenguaje), se verifica antes de mostrarse y deja una traza de revisión auditable.
 
@@ -78,16 +78,22 @@ Comprobación del servidor del modelo: `http://127.0.0.1:8000/api/health?deep=1`
 
 La ingesta corre al arrancar, es idempotente y versiona por hash. Las equivalencias de nombres de carrera entre periodos se editan en [`config/alias_carreras.csv`](config/alias_carreras.csv). Informe de calidad: `python -m backend.app.data.quality` → `docs/CALIDAD_DATOS.md`.
 
-## Pruebas
+## Pruebas y desarrollo con TDD
+
+El proyecto se desarrolla con **TDD** (rojo → verde → refactorizar); las reglas completas están en [CLAUDE.md](CLAUDE.md).
 
 ```powershell
-python -m pytest -q tests                  # pruebas automáticas (no requieren el servidor del modelo)
-python scripts/acceptance.py               # batería de aceptación contra el modelo real
-python scripts/load_test.py --niveles 1,4,8   # carga multiusuario (con la API en marcha)
-python scripts/diagnose_llm.py             # diagnóstico del servidor vLLM
+python -m pytest -q -m "not lento and not datos_reales"   # ciclo rápido (≈10 s): herméticas, sin red ni datos reales
+python -m pytest -q                                        # suite completa
+python -m pytest -q --cov=backend --cov-report=term-missing   # cobertura
+cd frontend; npm test                                      # front (Vitest + Testing Library)
+python scripts/acceptance.py                               # batería de aceptación contra el modelo real
+python scripts/load_test.py --niveles 1,4,8                # carga multiusuario (con la API en marcha)
+python scripts/diagnose_llm.py                             # diagnóstico del servidor vLLM
 ```
 
-Las pruebas que dependen de los datos reales se **omiten automáticamente** si `data/inbox/` está vacío; el docente de prueba se toma de los propios datos, nunca del código.
+- Las pruebas herméticas usan **datos sintéticos** (`tests/sinteticos.py`: nombres, cédulas y correos ficticios) y un LLM simulado; corren en cualquier equipo.
+- Las pruebas marcadas `datos_reales` verifican además con las matrices de `data/inbox/` y se omiten si no están.
 
 ## Estructura del repositorio
 
@@ -127,4 +133,4 @@ tests/          Pruebas automáticas
 
 ---
 
-Universidad Indoamérica · Panel de gestión y reportes
+Universidad Indoamérica · Panel Inteligente de Gestión Institucional (PIGI)

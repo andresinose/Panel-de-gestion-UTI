@@ -34,7 +34,7 @@ def _base(prs, titulo, n, total):
     _txt(sl, 0.5, 0.3, 10.5, 0.8, titulo, 26, True)
     if LOGO.exists():
         sl.shapes.add_picture(str(LOGO), Inches(11.1), Inches(0.28), width=Inches(1.9))
-    _txt(sl, 0.5, 7.0, 9, 0.3, "Universidad Indoamérica · Panel de gestión y reportes", 10, False, G)
+    _txt(sl, 0.5, 7.0, 9, 0.3, "Universidad Indoamérica · Panel Inteligente de Gestión Institucional (PIGI)", 10, False, G)
     _txt(sl, 11.8, 7.0, 1.2, 0.3, f"{n}/{total}", 10, False, G, PP_ALIGN.RIGHT)
     return sl
 

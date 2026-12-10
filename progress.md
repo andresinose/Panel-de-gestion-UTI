@@ -149,6 +149,16 @@ Se actualiza al cerrar cada tarea/fase. Referencias: [SPEC.md](SPEC.md) · [PLAN
 - **PowerPoint**: títulos formales, 3 viñetas de hallazgos por diapositiva (en lugar de una frase) y el análisis completo en las **notas del orador**; se respeta el título que el usuario edite en el esquema.
 - Pruebas nuevas (equilibrio, análisis formal, formato de cifras). **83 pruebas pasan.** Revisado visualmente (Word de 7 páginas y presentación de 8 diapositivas).
 
+### 2026-12-10 — Adopción de TDD (validada y aplicada)
+- **Viabilidad**: viable; se cerraron tres brechas detectadas: (1) pruebas que consultaban al servidor del modelo (`/tokenize`), lentas y no herméticas; (2) 61 de 83 pruebas dependían de los datos reales (se omitían al clonar el repositorio); (3) front sin pruebas.
+- **Ciclos TDD aplicados** (rojo → verde → refactor, mostrados en la sesión):
+  - Conteo de tokens sin red en pruebas (`TOKENS_OFFLINE=1`): la primera versión de la prueba pasaba sin implementar nada (la excepción se tragaba) y se corrigió hasta que fallara; la prueba más lenta bajó de 24 s a < 1 s.
+  - Generador de **datos sintéticos** (`tests/sinteticos.py`, nombres/cédulas/correos ficticios, mismo formato de 27 columnas y la codificación corrupta real) + suite hermética `tests/test_sintetico.py` (11 pruebas: ingesta, herramientas, consulta nominal, agente, Word/Excel/PowerPoint y API). La prueba detectó un error del propio generador (nombres ambiguos) antes de llegar a verde.
+  - Front: separador de miles en el texto de respuestas (`1686.4` → `1.686,4`), con Vitest.
+- **Infraestructura**: `pytest.ini` (marcas `lento` y `datos_reales`, esta última asignada automáticamente en `tests/conftest.py`), `pytest-cov`, Vitest + Testing Library (`npm test`), reglas y comandos en **`CLAUDE.md`**, sección de TDD en el README.
+- **Estado**: ciclo rápido hermético **35 pruebas en ≈ 9 s**; suite completa **96 pruebas backend + 9 front**, cobertura del backend **91 %**.
+- Pendiente detectado (candidato a próximo ciclo TDD): avisos `ResourceWarning` por conexiones SQLite en memoria que las pruebas no cierran.
+
 ## Pendientes del usuario
 - Archivos de matrícula, investigación y acreditación (cuando los tenga).
 - Para la fase 2: login institucional (Microsoft 365) y mapa carrera→facultad (permisos por facultad).

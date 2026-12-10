@@ -1,6 +1,7 @@
 """Conteo de tokens. Exacto vía /tokenize de vLLM; si falla, estimación conservadora."""
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 
 import httpx
@@ -29,7 +30,7 @@ def _server_count(text: str) -> int | None:
 
 
 def contar(text: str, exacto: bool = False) -> int:
-    if exacto:
+    if exacto and os.getenv("TOKENS_OFFLINE") != "1":
         n = _server_count(text)
         if n is not None:
             return n

@@ -121,7 +121,7 @@ def create_app(*, con=None, store_path=None, agent_factory=None, ingest_on_start
             state["con"] = ingest.connect(read_only=True)
         yield
 
-    app = FastAPI(title="Panel de gestión y reportes — Indoamérica", lifespan=lifespan)
+    app = FastAPI(title="PIGI — Panel Inteligente de Gestión Institucional (Indoamérica)", lifespan=lifespan)
     shared_db = _ConexionPorHilo(store_path)
 
     def new_ctx(conv_id: str | None) -> Ctx:

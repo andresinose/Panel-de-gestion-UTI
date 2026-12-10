@@ -137,7 +137,7 @@ def _generar(ctx: Ctx, tipo: str, al: Alcance, usuario: dict, llm=None, esquema:
                                    antecedentes=content.antecedentes(al, [{"archivo": f[0]} for f in fuentes], usuario, version),
                                    alcance=content.alcance(al, bloques), objetivos=content.objetivos(al), bloques=bloques,
                                    periodos=al.periodos, alcance_txt=al.etiqueta(),
-                                   fuente_corta=f"Fuente: matrices consolidadas de docentes, periodos {', '.join(al.periodos)} (versión de datos {version}). Elaboración: Panel de gestión y reportes.",
+                                   fuente_corta=f"Fuente: matrices consolidadas de docentes, periodos {', '.join(al.periodos)} (versión de datos {version}). Elaboración: Panel Inteligente de Gestión Institucional (PIGI).",
                                    conclusiones=conc,
                                    recomendaciones=reco, fuentes=fuentes_txt)
         elif tipo == "xlsx":

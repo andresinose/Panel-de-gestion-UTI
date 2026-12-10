@@ -15,12 +15,16 @@ export const descargar = (nombre, contenido, tipo) => {
   a.href = url; a.download = nombre; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+// Separador de miles para cifras de 4+ dígitos; respeta los años (1900–2100). Igual que formato_es() del backend.
+const conMiles = (m) => (+m >= 1900 && +m <= 2100 ? m : m.replace(/\B(?=(\d{3})+(?!\d))/g, '.'))
+
 // Texto de respuesta: cifras legibles (256.0 → 256; 11.3 → 11,3; 11,3% → 11,3 %) y sin frases de filtros (se muestran como chips).
 export const limpiarTexto = (t = '') => t
   .replace(/\s*\(?Filtros? aplicados?:[^.\n)]*\)?\.?/gi, '')
   .replace(/\s*\(Filtros?:[^)]*\)/g, '')
   .replace(/(\d)\.0(?![\d])/g, '$1')
   .replace(/(?<![\w.])(\d+)\.(\d{1,2})(?![\d\w])/g, '$1,$2')
+  .replace(/(?<![\w.,])(\d{4,})(?![\d\w.])/g, conMiles)
   .replace(/(\d)(,\d+)?%/g, '$1$2 %')
   .replace(/[ \t]+\n/g, '\n')
   .trim()

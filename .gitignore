@@ -18,3 +18,5 @@ frontend/dist/
 *.duckdb
 *.duckdb.wal
 .DS_Store
+.coverage
+htmlcov/
