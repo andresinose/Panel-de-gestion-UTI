@@ -10,7 +10,7 @@ from ..llm.client import chat, strip_think
 from ..tools import store as st
 from ..tools.core import Ctx, run_tool
 from . import prompts
-from ..deliver import scope as dscope, service as dservice, datasets as ddatasets
+from ..deliver import scope as dscope, service as dservice, datasets as ddatasets, solicitudes as dsolicitudes, perfil as dperfil
 from .budget import ContextBudgeter, ContextoExcedido
 from .memory import SessionMemory
 from .router import DOC, PRES, RESP_FIJAS, XLS, clasificar, herramientas_para, norm
@@ -200,15 +200,25 @@ class Agent:
     def _llm_texto(self, msgs, max_tokens, json_mode=False):
         return self.llm(msgs, max_tokens, json_mode)
 
-    def _resp_entregable(self, texto, estado, mensaje, archivos=None, traza=None, intent="entregable"):
+    def _resp_entregable(self, texto, estado, mensaje, archivos=None, traza=None, intent="entregable", confirmaciones=None, entrevistas=None):
         return self._fin(texto, estado, _usuario=mensaje, intent=intent, result_id=None, traza=traza, cache_hit=False,
-                         archivos=archivos or [])
+                         archivos=archivos or [], confirmaciones=confirmaciones or [], entrevistas=entrevistas or [])
 
-    def _generar_y_resumir(self, tipos, al, mensaje, esquema=None):
-        textos, archivos, traza, estado = [], [], None, "Lista"
+    def _generar_y_resumir(self, tipos, al, mensaje, esquema=None, perfil=None):
+        textos, archivos, confirmaciones, traza, estado = [], [], [], None, "Lista"
         etq = {"docx": "el informe Word", "xlsx": "el libro Excel", "pptx": "la presentación"}
         for tp in tipos:
-            r = dservice.generar(self.ctx, tp, al, self.usuario, llm=self._llm_texto, esquema=esquema)
+            if tp == "docx":  # el informe Word pasa antes por la confirmación de quien lo pide (SPEC §9.1)
+                p = dsolicitudes.preparar(self.ctx, al, self.usuario, llm=self._llm_texto)
+                if p["estado"] == "Pendiente":
+                    confirmaciones.append(p)
+                    textos.append("Preparé la propuesta del informe Word. Revísela y confirme: puede ajustar el alcance, el asunto, "
+                                  "a quién va dirigido y las conclusiones y recomendaciones antes de generarlo.")
+                else:
+                    estado = p["estado"]; textos.append(p["mensaje"])
+                continue
+            p_obj = dperfil.validar(perfil)[0] if perfil else None
+            r = dservice.generar(self.ctx, tp, al, self.usuario, llm=self._llm_texto, esquema=esquema, ajustes={"perfil": p_obj} if p_obj else None)
             traza = r["traza"]
             if r["estado"] == "Lista":
                 archivos.append(r["archivo"])
@@ -219,7 +229,8 @@ class Agent:
                 textos.append(r["mensaje"])
         if archivos:
             self.mem.actualizar_estado({"filters": {k: v for k, v in al.filtros().items()}}, None)
-        return self._resp_entregable("\n".join(textos), estado if not archivos else "Lista", mensaje, archivos, traza)
+        estado = "Lista" if archivos else ("Aclaración" if confirmaciones else estado)
+        return self._resp_entregable("\n".join(textos), estado, mensaje, archivos, traza, confirmaciones=confirmaciones)
 
     def _pendiente(self, mensaje):
         pend = self.mem.pendiente
@@ -227,7 +238,7 @@ class Agent:
         esq, accion = dservice.ajustar(pend["esquema"], mensaje)
         if accion == "confirmar":
             self.mem.pendiente = None
-            return self._generar_y_resumir(["pptx"], al, mensaje, esquema=esq)
+            return self._generar_y_resumir(["pptx"], al, mensaje, esquema=esq, perfil=pend.get("perfil"))
         if accion == "cancelar":
             self.mem.pendiente = None
             return self._resp_entregable("De acuerdo, cancelé la presentación.", "Lista", mensaje)
@@ -252,6 +263,19 @@ class Agent:
         if al.ambiguas:
             return self._resp_entregable("Hay varias carreras que coinciden: " + "; ".join(al.ambiguas) + ". ¿A cuál se refiere?", "Aclaración", mensaje)
         tipos = [t for t, rx in (("docx", DOC), ("xlsx", XLS)) if rx.search(n)]
+        documentos = [t for t in ("docx", "pptx") if (t == "pptx" and PRES.search(n)) or (t == "docx" and (t in tipos or not tipos and not PRES.search(n)))]
+        if documentos:  # informe y presentación: primero la entrevista sobre propósito, estilo y contenido (SPEC §9.2)
+            e = dsolicitudes.iniciar_entrevista(self.ctx, documentos, al, self.usuario, mensaje)
+            if e["estado"] != "Pendiente":
+                return self._resp_entregable(e["mensaje"], e["estado"], mensaje)
+            extra = self._generar_y_resumir(["xlsx"], al, mensaje) if "xlsx" in tipos else None
+            if extra:
+                self.mem.historial = self.mem.historial[:-2]
+            que = " y ".join({"docx": "el informe", "pptx": "la presentación"}[t] for t in documentos)
+            texto = (extra["texto"] + "\n\n" if extra else "") + (
+                f"Antes de preparar {que}, responda unas preguntas breves sobre el propósito, el estilo y el contenido del documento. "
+                "Ya marqué las opciones sugeridas según su pedido y sus preferencias anteriores.")
+            return self._resp_entregable(texto, "Aclaración", mensaje, extra["archivos"] if extra else None, entrevistas=[e])
         if PRES.search(n):
             try:
                 bloques, _, _ = ddatasets.construir(self.ctx, al)
@@ -267,7 +291,8 @@ class Agent:
                 prefijo = r["texto"] + "\n\n"
                 texto = prefijo + dservice.texto_esquema(esq, al)
                 self.mem.historial = self.mem.historial[:-2]  # se reemplaza el turno parcial
-                return self._resp_entregable(texto, "Lista", mensaje, r.get("archivos"), r.get("traza"))
+                return self._resp_entregable(texto, "Lista" if r.get("archivos") else "Aclaración", mensaje, r.get("archivos"), r.get("traza"),
+                                             confirmaciones=r.get("confirmaciones"))
             return self._resp_entregable(dservice.texto_esquema(esq, al), "Aclaración", mensaje)
         return self._generar_y_resumir(tipos or ["docx"], al, mensaje)
 

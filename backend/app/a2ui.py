@@ -77,7 +77,28 @@ class Descarga(BaseModel):
     checks: list[str] = Field(default_factory=list)
 
 
-Componente = Annotated[Union[Chart, Table, Kpi, Controls, Descarga], Field(discriminator="type")]
+class ConfirmarInforme(BaseModel):
+    """Propuesta de informe Word que quien lo pidió revisa, edita y confirma antes de generarse (SPEC §9.1)."""
+    type: Literal["confirm_report"] = "confirm_report"
+    id: str
+    alcance: dict
+    dirigido_a: dict
+    asunto: str
+    conclusiones: list[str]
+    recomendaciones: list[str]
+    opciones: dict
+
+
+class Entrevista(BaseModel):
+    """Entrevista previa al informe o la presentación: opciones cerradas con un perfil sugerido."""
+    type: Literal["interview"] = "interview"
+    id: str
+    tipos: list[str]
+    sugerido: dict
+    opciones: dict
+
+
+Componente = Annotated[Union[Chart, Table, Kpi, Controls, Descarga, ConfirmarInforme, Entrevista], Field(discriminator="type")]
 _adapter = TypeAdapter(list[Componente])
 
 
@@ -187,7 +208,7 @@ def _validar(comps: list, res: dict) -> list[dict]:
             raise A2UIError("KPI no coincide con el resultado")
         if c["type"] == "table" and c["rows"] != res["filas"]:
             raise A2UIError("Tabla no coincide con el resultado")
-        if c["type"] != "download" and c.get("result_id") not in (None, res["result_id"]):
+        if c["type"] not in ("download", "confirm_report", "interview") and c.get("result_id") not in (None, res["result_id"]):
             raise A2UIError("result_id inconsistente")
     return data
 
@@ -197,6 +218,18 @@ def descargas(archivos: list[dict]) -> list[dict]:
     nombres = {"docx": "Informe Word", "xlsx": "Libro Excel", "pptx": "Presentación PowerPoint"}
     comps = [Descarga(label=nombres[a["tipo"]], filename=a["nombre"], kind=a["tipo"], url=a["url"], checks=a.get("comprobaciones", [])) for a in archivos]
     data = [c.model_dump() for c in comps]
+    _adapter.validate_python(data)
+    return data
+
+
+def confirmaciones(propuestas: list[dict]) -> list[dict]:
+    data = [ConfirmarInforme(**{k: p[k] for k in ConfirmarInforme.model_fields if k != "type"}).model_dump() for p in propuestas]
+    _adapter.validate_python(data)
+    return data
+
+
+def entrevistas(lista: list[dict]) -> list[dict]:
+    data = [Entrevista(**{k: e[k] for k in Entrevista.model_fields if k != "type"}).model_dump() for e in lista]
     _adapter.validate_python(data)
     return data
 

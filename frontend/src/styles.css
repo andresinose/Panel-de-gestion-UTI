@@ -226,3 +226,20 @@ ul.finds li { display: flex; gap: 10px; align-items: flex-start; font-size: 13px
 .histfoot { padding: 8px 14px 14px; border-top: 1px solid var(--line); }
 .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 14px; z-index: 60; box-shadow: var(--sh-2); }
 .pt.eliminacion { background: var(--muted); }
+
+/* ============ Confirmación del informe ============ */
+.confirm-report { margin-top: 14px; border: 1px solid var(--p-200); border-left: 4px solid var(--o-500); border-radius: var(--r-md); background: var(--p-50); padding: 16px; display: grid; gap: 12px; }
+.confirm-report header { display: flex; gap: 12px; align-items: flex-start; } .confirm-report header b { display: block; color: var(--p-700); }
+.confirm-report header small, .confirm-report footer small { color: var(--ink-2); font-size: 12.5px; }
+.confirm-report .ico { width: 36px; height: 36px; border-radius: 10px; background: var(--o-100); color: var(--o-700); display: grid; place-items: center; flex: none; }
+.cr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.cr-grid label, .cr-grid fieldset { display: grid; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); min-width: 0; }
+.cr-grid .full { grid-column: 1 / -1; } .cr-grid label small { font-weight: 400; color: var(--muted); }
+.cr-grid input, .cr-grid select, .cr-grid textarea { min-height: 38px; padding: 6px 10px; border: 1px solid var(--line-2); border-radius: var(--r-sm); font: inherit; font-size: 14px; background: #fff; color: var(--ink); width: 100%; }
+.cr-grid textarea { resize: vertical; line-height: 1.45; }
+.cr-grid fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; } .cr-grid fieldset legend { padding: 0; margin-bottom: 4px; width: 100%; }
+.cr-grid .chk { display: inline-flex; gap: 6px; align-items: center; font-weight: 500; color: var(--ink); } .cr-grid .chk input { width: auto; min-height: 0; }
+.confirm-report footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+@media (max-width: 820px) { .cr-grid { grid-template-columns: 1fr; } }
+.interview .cr-grid fieldset .chk { font-weight: 500; color: var(--ink); }
+.interview footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }

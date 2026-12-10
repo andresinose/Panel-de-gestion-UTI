@@ -13,7 +13,7 @@ from docx.shared import Cm, Emu, Pt, RGBColor
 from ..agent.router import norm
 from ..config import ROOT
 from . import charts
-from .analysis import TITULOS, analisis as _analisis, n as _n, sintesis as _sintesis
+from .analysis import TITULOS, analisis as _analisis, aplicar_estilo, n as _n, resumen_ejecutivo, sintesis as _sintesis
 
 PLANTILLA = ROOT / "config" / "plantillas" / "ANEXO_0011_INFORMES_GENERALES.docx"
 SECCIONES = ["ANTECEDENTES", "ALCANCE", "OBJETIVOS", "DESARROLLO O ANALISIS", "CONCLUSIONES", "RECOMENDACIONES"]
@@ -121,15 +121,16 @@ def _anchor(doc, titulo):
     raise ValueError(f"La plantilla no contiene la sección {titulo}")
 
 
-def construir(ruta, *, usuario: dict, numero: str, fecha: str, asunto: str, antecedentes: str, alcance: str,
+def construir(ruta, *, usuario: dict, numero: str, dirigido_a: dict | None = None, fecha: str, asunto: str, antecedentes: str, alcance: str,
               objetivos: list[str], bloques, periodos: list[str], alcance_txt: str, fuente_corta: str,
-              conclusiones: list[str], recomendaciones: list[str], fuentes: list[str], plantilla=PLANTILLA):
+              conclusiones: list[str], recomendaciones: list[str], fuentes: list[str], plantilla=PLANTILLA, perfil=None):
     d = docx.Document(str(plantilla))
     t0, t1 = d.tables[0], d.tables[1]
     _set_cell(t0.cell(1, 1), fecha)
     _set_cell(t0.cell(1, 3), numero)
-    _set_cell(t0.cell(2, 1), usuario["nombre"])
-    _set_cell(t0.cell(2, 2), usuario.get("cargo") or "No especificado")
+    destino = dirigido_a or usuario  # «Dirigido a» editable; «Elaborado por» es siempre el usuario de la sesión
+    _set_cell(t0.cell(2, 1), destino["nombre"])
+    _set_cell(t0.cell(2, 2), destino.get("cargo") or "No especificado")
     _set_cell(t0.cell(5, 1), asunto)
     _set_cell(t1.cell(2, 1), usuario["nombre"]); _set_cell(t1.cell(2, 2), usuario.get("cargo") or "No especificado")
     _set_cell(t1.cell(2, 4), fecha)
@@ -140,14 +141,21 @@ def construir(ruta, *, usuario: dict, numero: str, fecha: str, asunto: str, ante
     for o in objetivos:
         c.parrafo(o, bullet=True)
     c = _Cursor(d, _anchor(d, "DESARROLLO O ANALISIS"))
+    estilo, balance = (perfil.estilo, perfil.balance) if perfil else (None, None)
+    if estilo == "ejecutivo":  # hallazgos clave primero
+        c.parrafo("Resumen ejecutivo", bold=True, color=PURPLE, keep=True)
+        for x in resumen_ejecutivo(bloques, periodos, alcance_txt):
+            c.parrafo(x, bullet=True)
     c.parrafo(_sintesis(bloques, periodos, alcance_txt))
     tabla_n = fig_n = 0
     for i, b in enumerate(bloques, 1):
         tabla_n += 1
-        con_figura = b.key != "total"  # la serie de 2 puntos se expresa mejor en la tabla y el texto
+        con_figura = b.key != "total" and (balance != "narrativo" or fig_n < 2)  # «más narrativo»: solo 2 figuras clave
         if con_figura:
             fig_n += 1
         a = _analisis(b, periodos, alcance_txt, tabla_n, fig_n if con_figura else None)
+        if perfil:  # redacción según el estilo y el balance elegidos en la entrevista
+            a = aplicar_estilo(a, b, estilo, balance)
         titulo = TITULOS.get(b.key, b.titulo)
         c.parrafo(f"{i}. {titulo}", bold=True, color=PURPLE, keep=True)
         c.parrafo(a["intro"], keep=True)
@@ -155,7 +163,7 @@ def construir(ruta, *, usuario: dict, numero: str, fecha: str, asunto: str, ante
         c.tabla(b.columnas, b.filas)
         c.fuente(fuente_corta)
         if con_figura:
-            c.imagen(charts.png(b)); c.leyenda(f"Figura {fig_n}.", f" {titulo}.", align=WD_ALIGN_PARAGRAPH.CENTER)
+            c.imagen(charts.png(b), ancho_cm=14 if balance == "visual" else 12.5); c.leyenda(f"Figura {fig_n}.", f" {titulo}.", align=WD_ALIGN_PARAGRAPH.CENTER)
         for par in a["parrafos"]:
             c.parrafo(par)
     c.parrafo("Fuentes de información", bold=True, color=PURPLE)

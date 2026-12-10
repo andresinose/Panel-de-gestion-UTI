@@ -51,15 +51,22 @@ def _notas(ctx: Ctx, periodos) -> list[str]:
                                           "Las cifras provienen de herramientas deterministas sobre los archivos citados; ningún valor fue estimado."]
 
 
-def generar(ctx: Ctx, tipo: str, al: Alcance, usuario: dict, llm=None, esquema: list[dict] | None = None) -> dict:
-    """Genera el entregable y persiste su traza (auditoría, Fase 6)."""
-    r = _generar(ctx, tipo, al, usuario, llm, esquema)
+def generar(ctx: Ctx, tipo: str, al: Alcance, usuario: dict, llm=None, esquema: list[dict] | None = None,
+            ajustes: dict | None = None) -> dict:
+    """Genera el entregable y persiste su traza (auditoría, Fase 6).
+    `ajustes` (informe Word confirmado): dirigido_a, asunto, conclusiones, recomendaciones y hallazgos [(motivo, riesgo)]."""
+    r = _generar(ctx, tipo, al, usuario, llm, esquema, ajustes or {})
     from ..tools import store as st
     r["trace_id"] = st.put_trace(ctx.db, r["traza"], None, ctx.conversation_id)
     return r
 
 
-def _generar(ctx: Ctx, tipo: str, al: Alcance, usuario: dict, llm=None, esquema: list[dict] | None = None) -> dict:
+def asunto_por_defecto(al: Alcance) -> str:
+    return f"Informe de la planta docente · {al.etiqueta()} · {', '.join(al.periodos)}"
+
+
+def _generar(ctx: Ctx, tipo: str, al: Alcance, usuario: dict, llm=None, esquema: list[dict] | None = None,
+             ajustes: dict | None = None) -> dict:
     """Devuelve {estado, traza, archivo?, mensaje}. Nunca lanza: las fallas son respuestas controladas."""
     t = Traza(f"build_{tipo}", orden=ORDEN)
     t.ok("Entrada")
@@ -90,8 +97,13 @@ def _generar(ctx: Ctx, tipo: str, al: Alcance, usuario: dict, llm=None, esquema:
                 docx_builder._anchor(d, s)
         except Exception as e:  # noqa: BLE001
             return parar(SECCIONES_FALTANTES_MSG, "alto", str(e)[:150])
+    aj = ajustes or {}
+    perfil = aj.get("perfil")
+    if perfil and tipo == "pptx":
+        al.n_diapositivas = perfil.diapositivas()
     try:
-        bloques, trazas, avisos = datasets.construir(ctx, al)
+        bloques, trazas, avisos = datasets.construir(ctx, al, contenido=perfil.contenido if perfil else None,
+                                                     max_bloques=3 if perfil and perfil.extension == "breve" else None)
     except LookupError as e:
         t.ok(V, evidencia="alerta"); t.hallazgo(str(e), "bajo", "Pruebe otra carrera, sede o periodo")
         t.estado = "Sin dato"; t.cerrar()
@@ -114,6 +126,10 @@ def _generar(ctx: Ctx, tipo: str, al: Alcance, usuario: dict, llm=None, esquema:
         permitidos |= fuente
     for a in avisos:
         t.hallazgo(a, "bajo")
+    if perfil:
+        t.hallazgo(f"Perfil del documento: {perfil.resumen()}", "bajo")
+    for motivo, riesgo in aj.get("hallazgos", []):  # cambios y avisos de la confirmación del solicitante
+        t.hallazgo(motivo, riesgo)
     t.ok(V, evidencia="evidencia", fuente=f"{len(bloques)} bloques · {len(set(rids))} resultados verificados",
          nota="plantilla, destinatario, alcance y cifras verificados")
 
@@ -129,24 +145,25 @@ def _generar(ctx: Ctx, tipo: str, al: Alcance, usuario: dict, llm=None, esquema:
     try:
         if tipo == "docx":
             numero = _numero_informe(ctx.db); esperado["numero"] = numero
-            conc, o1 = content.conclusiones(llm, bloques, cat, al)
-            reco, o2 = content.recomendaciones(llm, bloques, cat, al, _notas(ctx, al.periodos))
+            conc, o1 = (aj["conclusiones"], "confirmadas por el solicitante") if "conclusiones" in aj else content.conclusiones(llm, bloques, cat, al)
+            reco, o2 = (aj["recomendaciones"], "confirmadas por el solicitante") if "recomendaciones" in aj else content.recomendaciones(llm, bloques, cat, al, _notas(ctx, al.periodos))
             t.hallazgo(f"Conclusiones: {o1}; recomendaciones: {o2}", "bajo")
-            docx_builder.construir(ruta, usuario=usuario, numero=numero, fecha=content.fecha_larga(hoy),
-                                   asunto=f"Informe de la planta docente · {al.etiqueta()} · {', '.join(al.periodos)}",
-                                   antecedentes=content.antecedentes(al, [{"archivo": f[0]} for f in fuentes], usuario, version),
+            docx_builder.construir(ruta, usuario=usuario, dirigido_a=aj.get("dirigido_a"), numero=numero, fecha=content.fecha_larga(hoy),
+                                   asunto=aj.get("asunto") or asunto_por_defecto(al),
+                                   antecedentes=content.antecedentes(al, [{"archivo": f[0]} for f in fuentes], usuario, version, perfil),
                                    alcance=content.alcance(al, bloques), objetivos=content.objetivos(al), bloques=bloques,
                                    periodos=al.periodos, alcance_txt=al.etiqueta(),
                                    fuente_corta=f"Fuente: matrices consolidadas de docentes, periodos {', '.join(al.periodos)} (versión de datos {version}). Elaboración: Panel Inteligente de Gestión Institucional (PIGI).",
                                    conclusiones=conc,
-                                   recomendaciones=reco, fuentes=fuentes_txt)
+                                   recomendaciones=reco, fuentes=fuentes_txt, perfil=perfil)
+            esperado["min_palabras_figura"] = 40 if perfil and perfil.balance == "visual" else 70
         elif tipo == "xlsx":
             xlsx_builder.construir(ruta, titulo=f"Planta docente · {al.etiqueta()}", subtitulo=f"Periodos {', '.join(al.periodos)} · versión de datos {version}",
                                    usuario=usuario or {}, bloques=bloques, fuentes=[[a, h, p, n, hs] for a, h, p, n, hs in fuentes],
                                    notas=_notas(ctx, al.periodos), version=version, fecha=content.fecha_larga(hoy))
         else:
             sl = esquema or proponer_esquema(bloques, al)
-            diap = _diapositivas(sl, bloques, cat, al, llm, t)
+            diap = _diapositivas(sl, bloques, cat, al, llm, t, perfil)
             esperado["n"] = len(diap) + 2
             pptx_builder.construir(ruta, titulo=f"Planta docente: {al.etiqueta()}", subtitulo=f"Periodos {', '.join(al.periodos)}",
                                    usuario=usuario, fecha=content.fecha_larga(hoy), diapositivas=diap, fuentes=fuentes_txt, version=version)
@@ -218,7 +235,7 @@ def ajustar(sl: list[dict], texto: str) -> tuple[list[dict], str]:
     return sl, "ninguna"
 
 
-def _diapositivas(esquema, bloques, cat, al, llm, t) -> list[dict]:
+def _diapositivas(esquema, bloques, cat, al, llm, t, perfil=None) -> list[dict]:
     disp = {b.key: b for b in bloques}
     out = []
     for s in esquema:
@@ -229,6 +246,8 @@ def _diapositivas(esquema, bloques, cat, al, llm, t) -> list[dict]:
         else:
             b = disp[s["id"]]
             a = analysis.analisis(b, al.periodos, al.etiqueta(), 0, None)
+            if perfil:
+                a = analysis.aplicar_estilo(a, b, perfil.estilo, perfil.balance)
             titulo = analysis.TITULOS.get(b.key, b.titulo) if s["titulo"] == b.titulo else s["titulo"]  # respeta el título editado por el usuario
             out.append({"tipo": "bloque", "titulo": titulo, "bloque": b, "lineas": [f"• {x}" for x in a["bullets"][:3]],
                         "notas": " ".join(a["parrafos"]), "nota": f"Unidad: {b.unidad}"})

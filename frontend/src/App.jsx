@@ -3,7 +3,9 @@ import { BookOpen, ChartColumn, Filter, Check, FileText, LayoutDashboard, Layers
 import Audit from './Audit.jsx'
 import Resumen from './Resumen.jsx'
 import Evidence, { DownloadCard } from './Evidence.jsx'
-import { chatStream, listConvs, openConv, getRoles, rerun, deliver, deleteConv, deleteAll } from './api.js'
+import ConfirmarInforme from './ConfirmarInforme.jsx'
+import EntrevistaDocumento from './EntrevistaDocumento.jsx'
+import { chatStream, listConvs, openConv, getRoles, rerun, deliver, deleteConv, deleteAll, confirmarSolicitud, cancelarSolicitud, responderEntrevista } from './api.js'
 import { fmt } from './a2ui/Charts.jsx'
 import Markdown from './Markdown.jsx'
 import { filtrosDe, grupoFecha, iniciales, limpiarTexto, parseTexto } from './lib.js'
@@ -49,7 +51,7 @@ function Ingreso({ onOk, previo }) {
     </div>)
 }
 
-function Mensaje({ m, comps, sel, anterior, onVer }) {
+function Mensaje({ m, comps, sel, anterior, onVer, conf }) {
   if (m.rol === 'user') return <div className="user">{m.texto}</div>
   const { cuerpo, fuente, nota } = parseTexto(m.texto), kpi = comps.find((c) => c.type === 'kpi')
   const dls = comps.filter((c) => c.type === 'download'), hayEv = comps.some((c) => ['chart', 'kpi', 'table'].includes(c.type))
@@ -63,6 +65,11 @@ function Mensaje({ m, comps, sel, anterior, onVer }) {
       {cuerpo ? <Markdown texto={limpiarTexto(cuerpo)} /> : <span className="status">…</span>}
       {filtrosDe(fuente).length > 0 && <div className="chips" style={{ marginTop: 10 }} aria-label="Filtros aplicados">{filtrosDe(fuente).map((f) => <span key={f.k} className="pill neutral"><Filter size={12} />{f.k}: {f.v}</span>)}</div>}
       {dls.map((c, i) => <DownloadCard key={i} c={c} />)}
+      {comps.filter((c) => c.type === 'interview').map((c) => (
+        <EntrevistaDocumento key={c.id} e={c} busy={conf.busy === c.id} error={conf.err[c.id]} onResponder={(perfil) => conf.responder(m.id, c.id, perfil)} />))}
+      {comps.filter((c) => c.type === 'confirm_report').map((c) => (
+        <ConfirmarInforme key={c.id} c={c} busy={conf.busy === c.id} error={conf.err[c.id]}
+          onConfirm={(cambios) => conf.confirmar(m.id, c.id, cambios)} onCancel={() => conf.cancelar(m.id, c.id)} />))}
       {nota && <div className="notes">{nota}</div>}
       {m.desactualizado && <div className="stale">Las cifras de esta respuesta se calcularon con una versión anterior de los datos.</div>}
       {(b || hayEv) && (<div className="chips">
@@ -80,6 +87,7 @@ export default function App() {
   const [panelOpen, setPanelOpen] = useState(false), [histOpen, setHistOpen] = useState(false), [menuOpen, setMenuOpen] = useState(false)
   const [evBusy, setEvBusy] = useState(false), [evErr, setEvErr] = useState('')
   const [confirmar, setConfirmar] = useState(null), [aviso, setAviso] = useState('')
+  const [confBusy, setConfBusy] = useState(null), [confErr, setConfErr] = useState({})
   const [hash, setHash] = useState(window.location.hash), [roles, setRoles] = useState({})
   const end = useRef(null)
   const grupos = useMemo(() => { const g = {}; convs.forEach((c) => { (g[grupoFecha(c.actualizada)] ||= []).push(c) }); return g }, [convs])
@@ -111,6 +119,34 @@ export default function App() {
       avisar(r.eliminadas > 1 ? `${r.eliminadas} conversaciones eliminadas` : 'Conversación eliminada')
     } catch { avisar('No se pudo eliminar la conversación.') }
     setConfirmar(null); refresh()
+  }
+  // Confirmación del informe Word: la tarjeta se reemplaza por la descarga (o desaparece si se cancela).
+  const quitarTarjeta = (msgId, sid, nuevos = []) => setSurf((s) => ({ ...s, [msgId]: [...(s[msgId] || []).filter((x) => x.id !== sid), ...nuevos] }))
+  const conf = {
+    busy: confBusy, err: confErr,
+    confirmar: async (msgId, sid, cambios) => {
+      setConfBusy(sid); setConfErr((e) => ({ ...e, [sid]: '' }))
+      try {
+        const r = await confirmarSolicitud(sid, { cambios, usuario, conversation_id: convId })
+        if (r.components) { quitarTarjeta(msgId, sid, r.components); setMsgs((x) => x.map((m) => (m.id === msgId ? { ...m, estado: 'Lista', traza: r.traza || m.traza } : m))); avisar('Informe generado y comprobado') }
+        else setConfErr((e) => ({ ...e, [sid]: r.mensaje }))
+      } catch { setConfErr((e) => ({ ...e, [sid]: 'No se pudo generar el informe.' })) } finally { setConfBusy(null) }
+    },
+    // Entrevista: sus respuestas generan un mensaje nuevo (propuesta del informe y/o esquema de la presentación).
+    responder: async (msgId, eid, perfil) => {
+      setConfBusy(eid); setConfErr((e) => ({ ...e, [eid]: '' }))
+      try {
+        const r = await responderEntrevista(eid, { perfil, usuario, conversation_id: convId })
+        if (!r.mensaje) { setConfErr((e) => ({ ...e, [eid]: r.error || 'No se pudo preparar el documento.' })); return }
+        const nm = { ...r.mensaje, id: r.mensaje.id || 'm_' + eid }
+        quitarTarjeta(msgId, eid); setMsgs((x) => [...x, nm])
+        if (nm.a2ui?.components) setSurf((s) => ({ ...s, [nm.id]: nm.a2ui.components }))
+      } catch { setConfErr((e) => ({ ...e, [eid]: 'No se pudo preparar el documento.' })) } finally { setConfBusy(null) }
+    },
+    cancelar: async (msgId, sid) => {
+      try { const r = await cancelarSolicitud(sid, { usuario, conversation_id: convId }); if (r.estado === 'Cancelada') { quitarTarjeta(msgId, sid); avisar('Solicitud cancelada') } else setConfErr((e) => ({ ...e, [sid]: r.mensaje })) }
+      catch { setConfErr((e) => ({ ...e, [sid]: 'No se pudo cancelar.' })) }
+    },
   }
   const nueva = () => { setConvId(null); setMsgs([]); setSurf({}); setSelId(null); setHistOpen(false); window.location.hash = '' }
   const ver = (id, t) => { setSelId(id); setTab(t); setPanelOpen(true) }
@@ -145,7 +181,7 @@ export default function App() {
     setEvBusy(true); setEvErr('')
     try {
       const r = await deliver({ conversation_id: convId, kind: action === 'export_xlsx' ? 'xlsx' : 'docx', filters, usuario })
-      if (r.components) setSurf((s) => ({ ...s, [selId]: [...(s[selId] || []).filter((x) => x.type !== 'download'), ...r.components] })); else setEvErr(r.mensaje)
+      if (r.components) { setSurf((s) => ({ ...s, [selId]: [...(s[selId] || []).filter((x) => x.type !== 'download'), ...r.components] })); if (['confirm_report', 'interview'].includes(r.components[0]?.type)) setPanelOpen(false) } else setEvErr(r.mensaje)
     } catch { setEvErr('No se pudo generar el archivo') } finally { setEvBusy(false) }
   }
 
@@ -195,7 +231,7 @@ export default function App() {
                 <div className="hero"><h1>¿Qué desea consultar?</h1>
                   <p>Respondo solo con la información institucional cargada (planta docente, periodos B25 y A26). Cada cifra trae su fuente y se verifica antes de mostrarse.</p>
                   <div className="sugs">{SUGERENCIAS.map(({ k, I, q }) => (<button key={q} className="sug" onClick={() => enviar(q)}><span className="k"><I size={15} />{k}</span><span className="q">{q}</span></button>))}</div></div>
-              ) : (<div className="msgs">{msgs.map((m) => <Mensaje key={m.id} m={m} comps={surf[m.id] || []} sel={m.id === selId} onVer={(t) => ver(m.id, t)} />)}
+              ) : (<div className="msgs">{msgs.map((m) => <Mensaje key={m.id} m={m} comps={surf[m.id] || []} sel={m.id === selId} onVer={(t) => ver(m.id, t)} conf={conf} />)}
                 {status && <span className="status">{status}</span>}<div ref={end} /></div>)}
             </div>
             <div className="composer"><form onSubmit={(e) => { e.preventDefault(); enviar(input) }}>

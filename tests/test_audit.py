@@ -9,6 +9,7 @@ from backend.app.api import create_app
 from backend.app.config import settings
 from backend.app.data import ingest
 from tests._persona import persona
+from tests._flujo import entrevista_de, eventos, responder_api
 
 INBOX = ingest.settings.inbox_dir
 pytestmark = pytest.mark.skipif(len(list(INBOX.glob("*.xlsx"))) < 2 or persona() is None, reason="sin archivos")
@@ -35,6 +36,9 @@ def cli(tmp_path_factory):
                 "Genera un informe de la planta docente de Medicina"]:
         t = c.post("/api/chat", json={"message": msg, "usuario": U}).text
         ids.append(next(json.loads(l[5:])["conversation_id"] for l in t.splitlines() if l.startswith("data:") and "conversation_id" in l))
+    # el informe Word se genera recién cuando quien lo pidió confirma la propuesta (SPEC §9.1)
+    sol = responder_api(c, entrevista_de(eventos(t)), U, ids[-1])["a2ui"]["components"][0]["id"]
+    assert c.post(f"/api/solicitudes/{sol}/confirmar", json={"cambios": {}, "usuario": U, "conversation_id": ids[-1]}).json()["estado"] == "Lista"
     return c, ids
 
 

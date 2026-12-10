@@ -97,10 +97,15 @@ def recomendaciones(llm, bloques, catalogo, al: Alcance, notas: list[str]) -> tu
     return fallback, "determinista"
 
 
-def antecedentes(al, fuentes, usuario, version) -> str:
-    return (f"La Universidad Indoamérica mantiene matrices consolidadas de la planta docente por periodo académico. "
-            f"Por solicitud de {usuario.get('nombre') or 'la unidad requirente'}, se elabora este informe con los archivos validados "
-            f"{', '.join(f['archivo'] for f in fuentes)} (versión de datos {version}).")
+def antecedentes(al, fuentes, usuario, version, perfil=None) -> str:
+    texto = (f"La Universidad Indoamérica mantiene matrices consolidadas de la planta docente por periodo académico. "
+             f"Por solicitud de {usuario.get('nombre') or 'la unidad requirente'}, se elabora este informe con los archivos validados "
+             f"{', '.join(f['archivo'] for f in fuentes)} (versión de datos {version}).")
+    if perfil:
+        from .perfil import AUDIENCIAS, PROPOSITOS
+        fin = perfil.proposito_libre if perfil.proposito == "otro" and perfil.proposito_libre else PROPOSITOS[perfil.proposito]
+        texto += f" El documento se elabora con fines de {fin.lower()} y está dirigido a {AUDIENCIAS[perfil.audiencia].lower()}."
+    return texto
 
 
 def alcance(al, bloques) -> str:

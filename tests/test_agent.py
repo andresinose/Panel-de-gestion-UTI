@@ -134,7 +134,8 @@ def test_agente_cache_respuesta(ctx):
 def test_agente_fuera_de_alcance_y_entregables(ctx):
     a = Agent(ctx, llm=FakeLLM({}, ""))
     assert "Solo puedo responder" in a.turn("¿Quién ganó el mundial?")["texto"]
-    assert a.turn("Genera una presentación de docentes")["estado"] in ("Aclaración", "Lista")
+    a.usuario = {"nombre": "Prueba"}
+    assert a.turn("Genera una presentación de docentes")["entrevistas"]  # primero la entrevista del documento
 
 
 @datos

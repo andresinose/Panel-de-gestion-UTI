@@ -14,6 +14,7 @@ from backend.app.data import ingest
 from backend.app.deliver import check, docx_builder, scope, service
 from backend.app.tools import store as st
 from backend.app.tools.core import Ctx
+from tests._flujo import entrevista_de, eventos, responder_agente, responder_api
 
 INBOX = ingest.settings.inbox_dir
 pytestmark = pytest.mark.skipif(len(list(INBOX.glob("*.xlsx"))) < 2, reason="sin archivos")
@@ -99,7 +100,9 @@ def test_comprobacion_posterior_descarta_archivo_adulterado(ctx, monkeypatch):
 def test_flujo_presentacion_esquema_ajuste_generacion(ctx):
     ag = Agent(ctx, llm=lambda m, n, j=False: "x"); ag.usuario = U
     r = ag.turn("Genera un informe de la planta docente de Medicina y una presentación de 8 diapositivas")
-    assert [a["tipo"] for a in r["archivos"]] == ["docx"] and "Propongo esta presentación" in r["texto"] and ag.mem.pendiente
+    assert not r["archivos"] and r["entrevistas"][0]["tipos"] == ["docx", "pptx"]  # primero la entrevista
+    rr = responder_agente(ctx, ag, r)
+    assert rr["confirmacion"] and "Propongo esta presentación" in service.texto_esquema(rr["presentacion"]["esquema"], scope.Alcance(**rr["presentacion"]["alcance"]))
     r = ag.turn("quita la 3"); assert "Propongo" in r["texto"] and len(ag.mem.pendiente["esquema"]) == 5
     r = ag.turn("cambia el título de la 2 a Panorama docente"); assert "Panorama docente" in r["texto"]
     r = ag.turn("genera")
@@ -115,8 +118,10 @@ def test_api_descarga_y_botones(con, tmp_path):
     txt = c.post("/api/chat", json={"message": "Genera un informe de la planta docente de Medicina", "usuario": U}).text
     ev = [(l[6:].strip(), None) for l in txt.splitlines() if l.startswith("event:")]
     data = [json.loads(l[5:]) for l in txt.splitlines() if l.startswith("data:")]
-    ui = next(d for d in data if "components" in d)
-    dl = ui["components"][0]; assert dl["type"] == "download" and dl["kind"] == "docx"
+    sol = responder_api(c, entrevista_de(eventos(txt)), U)["a2ui"]["components"][0]
+    assert sol["type"] == "confirm_report"  # entrevista → propuesta a confirmar → archivo
+    conf = c.post(f"/api/solicitudes/{sol['id']}/confirmar", json={"cambios": {}, "usuario": U}).json()
+    dl = conf["components"][0]; assert dl["type"] == "download" and dl["kind"] == "docx"
     f = c.get(dl["url"]); assert f.status_code == 200 and f.content[:2] == b"PK"
     r = c.post("/api/deliver", json={"kind": "xlsx", "filters": {"carrera": "MEDICINA"}, "usuario": U}).json()
     assert r["estado"] == "Lista" and r["components"][0]["kind"] == "xlsx"

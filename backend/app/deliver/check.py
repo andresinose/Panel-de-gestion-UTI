@@ -73,8 +73,9 @@ def docx_(ruta, permitidos: set[float], esperado: dict) -> list[str]:
         f.append("Hay más figuras que tablas de datos")
     if "DESARROLLO O ANALISIS" in idx and "CONCLUSIONES" in idx:
         palabras = sum(len(p.text.split()) for p in ps[idx["DESARROLLO O ANALISIS"] + 1:idx["CONCLUSIONES"]])
-        if figuras and palabras < 70 * figuras:
-            f.append(f"Desarrollo con poco texto para {figuras} figuras ({palabras} palabras; mínimo {70 * figuras})")
+        minimo = esperado.get("min_palabras_figura", 70)  # 40 en el perfil «más visual»
+        if figuras and palabras < minimo * figuras:
+            f.append(f"Desarrollo con poco texto para {figuras} figuras ({palabras} palabras; mínimo {minimo * figuras})")
     for t in d.tables[1:-1]:  # tablas de datos añadidas
         for r in t.rows[1:]:
             for c in r.cells:

@@ -125,12 +125,50 @@ Todo tool call pasa por un **pipeline de pasos** donde cada paso es una *puerta*
 - Las interacciones de los controles (ej. cambiar filtro) llaman herramientas directamente, sin pasar por el LLM cuando no hace falta.
 
 ## 9. Entregables
-- **Word (informes)**: plantilla institucional `ANEXO 0011. INFORMES GENERALES.docx` (formato FOR-INF-2.0-0011, v2.0). Estructura: Datos generales (fecha, No. de informe, dirigido a, cargo, asunto) → Antecedentes → Alcance → Objetivos → Desarrollo o análisis → Conclusiones → Recomendaciones → Validación (elaborado / revisado / aprobado por). Encabezado con logo, código y numeración de página. Fuente Calibri Light. Se rellena preservando encabezado y estilos. **Destinatario**: el campo "Informe dirigido a" se toma del usuario que ingresó a la sesión (en el MVP, sin login, se pide el nombre y cargo al abrir la app y se recuerda en el navegador); el "No. de Informe" se autonumera.
+- **Word (informes)**: plantilla institucional `ANEXO 0011. INFORMES GENERALES.docx` (formato FOR-INF-2.0-0011, v2.0). Estructura: Datos generales (fecha, No. de informe, dirigido a, cargo, asunto) → Antecedentes → Alcance → Objetivos → Desarrollo o análisis → Conclusiones → Recomendaciones → Validación (elaborado / revisado / aprobado por). Encabezado con logo, código y numeración de página. Fuente Calibri Light. Se rellena preservando encabezado y estilos. **Destinatario**: el campo "Informe dirigido a" propone por defecto al usuario de la sesión y **es editable** por quien solicita el informe en el paso de confirmación (decisión del 2026-12-10); el cambio queda registrado en la traza con el valor original y el final. "Elaborado por" es siempre el usuario de la sesión; el "No. de Informe" se autonumera.
 - **Paleta institucional (tomada del logo)**: morado `#3A1467` (principal), naranja `#F47220` (acento), blanco y grises neutros. Se usa en la interfaz, gráficos, Excel y PowerPoint.
 - **Excel**: sin plantilla oficial → diseño propio sobrio con la paleta institucional; hojas: Resumen, Datos, Fuentes/Notas.
 - **PowerPoint**: sin plantilla oficial → diseño propio con la paleta institucional y el logo.
 - Flujo de presentaciones: el agente propone esquema en el chat → el usuario ajusta/aprueba → se genera el PPTX (datos, gráficos nativos, conclusiones, fuentes).
 - Todos los entregables incluyen fuentes y versión de datos usada.
+
+### 9.1 Verificación humana (decidido el 2026-12-10)
+Solo donde un error tiene impacto institucional; las consultas normales no la requieren (las cifras ya se verifican en código).
+
+| Prioridad | Momento | Verificación |
+|---|---|---|
+| Alta | Nueva versión de datos cargada | Aprobación por Calidad antes de publicarla (muestra el informe de calidad y las diferencias). |
+| Alta | Informe Word oficial | Nace como **Borrador** (marca de agua); lo aprueba otra persona (Calidad o Rectorado), nunca quien lo elaboró; al aprobar se completan "Revisado por" / "Aprobado por". |
+| Alta | Antes de generar un entregable | Confirmación por quien lo pide (ver tabla de edición). **Implementado para el informe Word** (2026-12-10); el Excel se genera directo y la presentación ya se confirma con su esquema. |
+| Media | Interpretación de nombres (alias o coincidencia aproximada) | Aviso «Interpreté X como Y · Cambiar» sin frenar la respuesta. |
+| Media | Consulta nominal ambigua | Botones para elegir al docente correcto. |
+| Posterior | Respuestas con riesgo medio/alto o texto reemplazado por el verificador | Cola de revisión en el panel de auditoría. |
+
+**Edición en la confirmación** (solo quien hizo el pedido, en su propia solicitud y con permiso `entregables`; quien aprueba no edita, aprueba o devuelve con observaciones):
+
+| Campo | Editable |
+|---|---|
+| Alcance (carrera, sede, periodos), asunto, **dirigido a (nombre y cargo)** | Sí |
+| Conclusiones y recomendaciones | Sí, con aviso si se agregan cifras que no están en los resultados |
+| Cifras, tablas y gráficos | No (salen de resultados verificados) |
+| Elaborado por, fecha, N.º de informe | No (los pone el sistema) |
+| Revisado por / aprobado por | Solo al aprobar |
+
+Todo cambio queda en la traza con el antes y el después. Con roles simulados, la regla de dos personas es un control de proceso, no de seguridad, hasta integrar el inicio de sesión institucional.
+
+### 9.2 Entrevista previa del documento (implementada el 2026-12-10)
+Antes de preparar un informe Word o una presentación, el sistema muestra un formulario breve de **opciones cerradas**, ya marcadas con una sugerencia (preferencias anteriores del usuario + lo que dice su pedido, p. ej. «para el consejo» → Comité o consejo). El Excel se genera directo.
+
+| Pregunta | Opciones | Efecto en el documento |
+|---|---|---|
+| Propósito | Rendición de cuentas, Acreditación o evaluación, Comité o consejo, Seguimiento interno, Otro (texto libre ≤ 160 caracteres, tratado como dato) | Antecedentes |
+| ¿Quién lo leerá? | Rectorado o directivos, Decanos y coordinadores, Equipo técnico, Evaluadores externos | Antecedentes |
+| Lenguaje | Ejecutivo (resumen ejecutivo, un hallazgo por apartado), Técnico (nota metodológica por apartado), Académico (redacción contextual) | Redacción del desarrollo |
+| ¿Más gráfico o más texto? | Más visual (figuras más grandes, texto mínimo), Equilibrado, Más narrativo (máximo 2 figuras, análisis completo) | Figuras y comprobación de balance |
+| ¿Qué debe incluir? | Dedicación, Categoría, Sede, Horas, Calificaciones, Carreras con más investigación | Apartados (la evolución total siempre se incluye) |
+| Extensión | Breve (máx. 3 apartados / 5 diapositivas), Estándar (8), Detallado (12) | Longitud |
+
+Las respuestas se validan en código, quedan en la traza («Perfil del documento: …») y se recuerdan por solicitante. Las cifras no dependen del perfil. Después siguen la confirmación del Word (§9.1) o el esquema de la presentación.
 
 ## 10. Stack
 - Backend: Python + FastAPI (streaming SSE/WebSocket), DuckDB/SQLite, pandas.

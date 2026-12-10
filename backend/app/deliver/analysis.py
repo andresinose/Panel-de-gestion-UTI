@@ -138,6 +138,35 @@ def analisis(b: Bloque, periodos: list[str], alcance: str, tabla_n: int, figura_
     return out
 
 
+DEFINICIONES = {
+    "total": "cada docente se cuenta una sola vez por periodo, según su identificación.",
+    "dedicacion": "número de docentes distintos por dedicación; un docente con más de una asignación puede figurar en más de un grupo.",
+    "categoria": "número de docentes distintos por categoría del escalafón; los registros sin categoría figuran como «SIN DATO».",
+    "sede": "número de docentes distintos por sede; un docente asignado a dos sedes se cuenta en ambas.",
+    "horas": "suma de las horas semanales asignadas en la matriz consolidada, por tipo de actividad.",
+    "calif": "promedio aritmético de las calificaciones de la evaluación del desempeño; los valores iguales a cero (sin evaluar) se excluyen.",
+    "carreras_inv": "suma de las horas semanales de investigación asignadas por carrera.",
+}
+
+
+def aplicar_estilo(a: dict, b: Bloque, estilo: str | None, balance: str | None = None) -> dict:
+    """Ajusta la redacción del bloque al perfil: ejecutivo (directo), técnico (con nota metodológica), académico (contextual)."""
+    a = {**a, "parrafos": list(a["parrafos"])}
+    if balance == "visual" or (estilo == "ejecutivo" and balance != "narrativo"):
+        a["parrafos"] = a["parrafos"][:1]  # más peso a la figura o lectura directa: solo el hallazgo principal
+    if estilo == "tecnico":  # después del recorte, para que la nota no se pierda
+        a["parrafos"].append(f"Nota metodológica: {DEFINICIONES.get(b.key, 'cifras calculadas por el sistema a partir de la matriz consolidada.')}")
+    elif estilo == "academico" and a["intro"]:
+        a["intro"] = "En el marco del análisis institucional, " + a["intro"][0].lower() + a["intro"][1:]
+    a["bullets"] = a["parrafos"][:2 if estilo == "ejecutivo" else 3]
+    return a
+
+
+def resumen_ejecutivo(bloques: list[Bloque], periodos: list[str], alcance: str) -> list[str]:
+    """Hallazgos clave (primer hallazgo de cada bloque) para abrir el desarrollo en el estilo ejecutivo."""
+    return [a["parrafos"][0] for a in (analisis(b, periodos, alcance, 0, None) for b in bloques) if a["parrafos"]][:4]
+
+
 def sintesis(bloques: list[Bloque], periodos: list[str], alcance: str) -> str:
     """Párrafo de síntesis al inicio del desarrollo."""
     a = {b.key: b for b in bloques}

@@ -23,7 +23,7 @@ from .config import ROOT, settings
 from .data import ingest
 from .data.catalog import get_catalog
 from .tools import store as st
-from .deliver import scope as dscope, service as dservice
+from .deliver import perfil as dperfil, scope as dscope, service as dservice, solicitudes as dsolicitudes
 from .tools.core import Ctx, run_tool
 
 APP_SCHEMA = """
@@ -64,6 +64,18 @@ class RerunIn(BaseModel):
     conversation_id: str | None = None
     tool: str
     args: dict
+
+
+class EntrevistaIn(BaseModel):
+    perfil: dict = {}
+    usuario: Usuario = Usuario()
+    conversation_id: str | None = None
+
+
+class ConfirmarIn(BaseModel):
+    cambios: dict = {}
+    usuario: Usuario = Usuario()
+    conversation_id: str | None = None
 
 
 class DeliverIn(BaseModel):
@@ -283,8 +295,9 @@ def create_app(*, con=None, store_path=None, agent_factory=None, ingest_on_start
                 return
             surface = "s_" + uuid.uuid4().hex[:8]
             ui = componentes_de(ag.ctx, r.get("result_id"), surface)
-            if r.get("archivos"):
-                ui = a2ui.mensaje(surface, a2ui.descargas(r["archivos"]))
+            if r.get("archivos") or r.get("confirmaciones") or r.get("entrevistas"):
+                ui = a2ui.mensaje(surface, a2ui.descargas(r.get("archivos") or []) + a2ui.confirmaciones(r.get("confirmaciones") or [])
+                                  + a2ui.entrevistas(r.get("entrevistas") or []))
             texto = r["texto"]
             ws = texto.split(" ")
             for i in range(0, len(ws), 4):  # texto ya verificado → se emite en streaming
@@ -294,10 +307,7 @@ def create_app(*, con=None, store_path=None, agent_factory=None, ingest_on_start
                 yield ev("a2ui", ui)
             mid = guardar_msg(cid, "assistant", texto, a2ui_=ui if ui and "components" in ui else None, traza=r.get("traza"),
                               estado=r["estado"], metricas=r.get("metricas"), result_id=r.get("result_id"), cache_hit=r.get("cache_hit", False))
-            m = ag.mem
-            shared_db.execute("UPDATE conversaciones SET memoria=? WHERE id=?",
-                              [json.dumps({"estado": m.estado, "resumen": m.resumen, "historial": m.historial, "pendiente": m.pendiente}, ensure_ascii=False), cid])
-            shared_db.commit()
+            _guardar_memoria(cid, ag)
             yield ev("done", {"message_id": mid, "estado": r["estado"], "traza": r.get("traza"), "metricas": r.get("metricas"),
                               "cache_hit": r.get("cache_hit", False), "a2ui_error": (ui or {}).get("error")})
 
@@ -423,23 +433,97 @@ def create_app(*, con=None, store_path=None, agent_factory=None, ingest_on_start
     def _tiene_tabla():
         return bool(shared_db.execute("SELECT 1 FROM sqlite_master WHERE name='entregables'").fetchone())
 
+    def _alcance_de_filtros(ctx: Ctx, filtros: dict) -> dscope.Alcance:
+        """Alcance de un entregable pedido desde los botones (filtros del gráfico); todos los periodos."""
+        al = dscope.Alcance(periodos=list(ctx.catalogo["dimensiones"]["periodo"]))
+        for k in ("carrera", "sede"):
+            v = filtros.get(k); v = v[0] if isinstance(v, list) and v else v
+            if isinstance(v, str) and v and v != "(todos)":
+                setattr(al, k, v)
+        return al
+
     @app.post("/api/deliver")
     async def deliver(body: DeliverIn, rol: str = Depends(rol_de)):
         """Botones de la UI (Excel / informe): generan directamente, sin LLM de planificación."""
+        if body.kind == "docx":  # el informe pasa por la confirmación de quien lo pide
+            ctx = new_ctx(body.conversation_id); ctx.rol = rol
+            al = _alcance_de_filtros(ctx, body.filters)
+            ag = get_agent(body.conversation_id) if body.conversation_id else None
+            e = dsolicitudes.iniciar_entrevista(ctx, ["docx"], al, body.usuario.model_dump(), "informe")
+            if e["estado"] != "Pendiente":
+                return {"estado": e["estado"], "mensaje": e["mensaje"], "traza": None, "components": None}
+            return {"estado": "Aclaración", "mensaje": "Responda la entrevista del informe.", "traza": None, "components": a2ui.entrevistas([e])}
         if body.kind not in ("xlsx", "docx"):
             raise HTTPException(400, "Tipo no soportado por este botón")
         ctx = new_ctx(body.conversation_id); ctx.rol = rol
-        al = dscope.Alcance(periodos=list(ctx.catalogo["dimensiones"]["periodo"]))
-        for k in ("carrera", "sede"):
-            v = body.filters.get(k)
-            v = v[0] if isinstance(v, list) and v else v
-            if isinstance(v, str) and v and v != "(todos)":
-                setattr(al, k, v)
+        al = _alcance_de_filtros(ctx, body.filters)
         ag = get_agent(body.conversation_id) if body.conversation_id else None
         llm = ag._llm_texto if ag else None
         r = await run_in_threadpool(dservice.generar, ctx, body.kind, al, body.usuario.model_dump(), llm)
         ui = a2ui.descargas([r["archivo"]]) if r.get("archivo") else None
         return {"estado": r["estado"], "mensaje": r["mensaje"], "traza": r["traza"], "components": ui}
+
+    def _guardar_memoria(cid: str, ag) -> None:
+        m = ag.mem
+        shared_db.execute("UPDATE conversaciones SET memoria=? WHERE id=?",
+                          [json.dumps({"estado": m.estado, "resumen": m.resumen, "historial": m.historial, "pendiente": m.pendiente}, ensure_ascii=False), cid])
+        shared_db.commit()
+
+    def _reemplazar_tarjeta(sid: str, nuevos: list[dict]):
+        """En el mensaje guardado, la tarjeta de confirmación se sustituye por su resultado (descarga o nada)."""
+        for mid, raw in shared_db.execute("SELECT id, a2ui FROM mensajes WHERE a2ui LIKE ?", [f"%{sid}%"]).fetchall():
+            ui = json.loads(raw)
+            comps = []
+            for c in ui.get("components", []):
+                comps += nuevos if c.get("type") in ("confirm_report", "interview") and c.get("id") == sid else [c]
+            ui["components"] = comps
+            shared_db.execute("UPDATE mensajes SET a2ui=? WHERE id=?", [json.dumps(ui, ensure_ascii=False) if comps else None, mid])
+        shared_db.commit()
+
+    @app.post("/api/entrevistas/{eid}/responder")
+    async def responder_entrevista(eid: str, body: EntrevistaIn, rol: str = Depends(rol_de)):
+        """Las respuestas de la entrevista preparan la propuesta del informe y/o el esquema de la presentación (nuevo mensaje)."""
+        cid = body.conversation_id
+        ctx = new_ctx(cid); ctx.rol = rol
+        ag = get_agent(cid) if cid else None
+        r = await run_in_threadpool(dsolicitudes.responder_entrevista, ctx, eid, body.perfil, body.usuario.model_dump(), ag._llm_texto if ag else None)
+        if r["estado"] != "Aclaración":
+            return {"estado": r["estado"], "error": r["mensaje"], "mensaje": None}
+        resumen = dperfil.validar(r["perfil"])[0].resumen()
+        partes, comps = [], []
+        if r["confirmacion"]:
+            partes.append(f"Preparé la propuesta del informe con el perfil «{resumen}». Revísela y confirme.")
+            comps += a2ui.confirmaciones([r["confirmacion"]])
+        if r["presentacion"]:
+            pres = r["presentacion"]
+            partes.append(dservice.texto_esquema(pres["esquema"], dscope.Alcance(**pres["alcance"])))
+            if ag:  # el esquema sigue el flujo del chat: «quita la 3», «genera»…
+                ag.mem.pendiente = pres
+                _guardar_memoria(cid, ag)
+        texto = "\n\n".join(partes)
+        ui = a2ui.mensaje("s_" + uuid.uuid4().hex[:8], comps) if comps else None
+        mid = guardar_msg(cid, "assistant", texto, a2ui_=ui, estado="Aclaración") if cid else None
+        _reemplazar_tarjeta(eid, [])
+        return {"estado": "Aclaración", "mensaje": {"id": mid, "rol": "assistant", "texto": texto, "a2ui": ui, "estado": "Aclaración"}}
+
+    @app.post("/api/solicitudes/{sid}/confirmar")
+    async def confirmar_solicitud(sid: str, body: ConfirmarIn, rol: str = Depends(rol_de)):
+        """Quien pidió el informe confirma (con sus cambios) y recién entonces se genera."""
+        ctx = new_ctx(body.conversation_id); ctx.rol = rol
+        ag = get_agent(body.conversation_id) if body.conversation_id else None
+        r = await run_in_threadpool(dsolicitudes.confirmar, ctx, sid, body.cambios, body.usuario.model_dump(), ag._llm_texto if ag else None)
+        comps = a2ui.descargas([r["archivo"]]) if r.get("archivo") else None
+        if comps:
+            _reemplazar_tarjeta(sid, comps)
+        return {"estado": r["estado"], "mensaje": r["mensaje"], "traza": r.get("traza"), "components": comps}
+
+    @app.post("/api/solicitudes/{sid}/cancelar")
+    def cancelar_solicitud(sid: str, body: ConfirmarIn, rol: str = Depends(rol_de)):
+        ctx = new_ctx(body.conversation_id); ctx.rol = rol
+        r = dsolicitudes.cancelar(ctx, sid, body.usuario.model_dump())
+        if r["estado"] == "Cancelada":
+            _reemplazar_tarjeta(sid, [])
+        return {"estado": r["estado"], "mensaje": r["mensaje"]}
 
     dist = ROOT / "frontend" / "dist"
     if dist.exists():

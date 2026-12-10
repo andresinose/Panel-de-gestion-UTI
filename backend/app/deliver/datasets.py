@@ -86,8 +86,9 @@ def _metricas_por_periodo(ctx, key, titulo, lista, al, trazas, avisos, kind="bar
     return Bloque(key, titulo, ["Concepto"] + al.periodos, filas, list(rows), sers, unidad, rids, kind)
 
 
-def construir(ctx: Ctx, al: Alcance) -> tuple[list[Bloque], list[dict], list[str]]:
-    """Devuelve (bloques, trazas de herramientas, avisos). Lanza ValueError si una puerta detiene el flujo."""
+def construir(ctx: Ctx, al: Alcance, contenido=None, max_bloques: int | None = None) -> tuple[list[Bloque], list[dict], list[str]]:
+    """Devuelve (bloques, trazas de herramientas, avisos). Lanza ValueError si una puerta detiene el flujo.
+    `contenido` (perfil de la entrevista) limita los bloques; la evolución total siempre se incluye como contexto."""
     trazas, avisos, B = [], [], []
     args = {"metric": "n_docentes", "group_by": ["periodo"], "filters": {**al.filtros(), "periodo": al.periodos}}
     res = _llamar(ctx, "query_metric", args, trazas, avisos)
@@ -96,15 +97,21 @@ def construir(ctx: Ctx, al: Alcance) -> tuple[list[Bloque], list[dict], list[str
     b = Bloque("total", "Docentes por periodo", ["Periodo", "Docentes"], res["filas"], [f[0] for f in res["filas"]],
                [{"name": "Docentes", "values": [f[1] for f in res["filas"]]}], res["unidad"], [res["result_id"]], "line")
     B.append(b)
-    for blq in (
-        _cruzado(ctx, "dedicacion", "Docentes por dedicación", "n_docentes", "dedicacion", al, trazas, avisos),
-        _cruzado(ctx, "categoria", "Docentes por categoría", "n_docentes", "categoria", al, trazas, avisos),
-        None if al.sede else _cruzado(ctx, "sede", "Docentes por sede", "n_docentes", "sede", al, trazas, avisos),
-        _metricas_por_periodo(ctx, "horas", "Horas por actividad (suma)", ACTIVIDADES[:-1] + ACTIVIDADES[-1:], al, trazas, avisos),
-        _metricas_por_periodo(ctx, "calif", "Calificación promedio (sin evaluar excluido)", CALIFS, al, trazas, avisos),
-        None if al.carrera else _cruzado(ctx, "carreras_inv", "Carreras con más horas de investigación", "horas_investigacion",
-                                         "carrera", al, trazas, avisos, top=8),
-    ):
+    candidatos = [
+        ("dedicacion", lambda: _cruzado(ctx, "dedicacion", "Docentes por dedicación", "n_docentes", "dedicacion", al, trazas, avisos)),
+        ("categoria", lambda: _cruzado(ctx, "categoria", "Docentes por categoría", "n_docentes", "categoria", al, trazas, avisos)),
+        ("sede", lambda: None if al.sede else _cruzado(ctx, "sede", "Docentes por sede", "n_docentes", "sede", al, trazas, avisos)),
+        ("horas", lambda: _metricas_por_periodo(ctx, "horas", "Horas por actividad (suma)", ACTIVIDADES[:-1] + ACTIVIDADES[-1:], al, trazas, avisos)),
+        ("calif", lambda: _metricas_por_periodo(ctx, "calif", "Calificación promedio (sin evaluar excluido)", CALIFS, al, trazas, avisos)),
+        ("carreras_inv", lambda: None if al.carrera else _cruzado(ctx, "carreras_inv", "Carreras con más horas de investigación",
+                                                                  "horas_investigacion", "carrera", al, trazas, avisos, top=8)),
+    ]
+    for clave, construir_bloque in candidatos:
+        if max_bloques and len(B) >= max_bloques:
+            break
+        if contenido is not None and clave not in contenido:
+            continue
+        blq = construir_bloque()
         if blq:
             B.append(blq)
     return B, trazas, avisos
